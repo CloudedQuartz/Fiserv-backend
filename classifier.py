@@ -1,9 +1,21 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Callable, Optional
 from datetime import datetime
 import json
+import abc
 
 
-class HeuristicClassifier:
+class RiskScorer(abc.ABC):
+    """Abstract base class for risk scoring strategies."""
+    
+    @abc.abstractmethod
+    def score_transaction(self, transaction: Dict[str, Any]) -> float:
+        """Score a single transaction. Returns risk score between 0.0 and 1.0."""
+        pass
+
+
+class HeuristicRiskScorer(RiskScorer):
+    """Default heuristic-based risk scorer."""
+    
     def __init__(self):
         self.rules = []
     
@@ -24,6 +36,35 @@ class HeuristicClassifier:
         # - Frequency patterns
         
         return score
+
+
+class ExternalMLRiskScorer(RiskScorer):
+    """Wrapper for external ML model risk scoring."""
+    
+    def __init__(self, model_endpoint: str, api_key: Optional[str] = None):
+        self.model_endpoint = model_endpoint
+        self.api_key = api_key
+    
+    def score_transaction(self, transaction: Dict[str, Any]) -> float:
+        """
+        Score transaction using external ML model.
+        """
+        # TODO: Implement actual API call to external ML service
+        # For now, return placeholder
+        return 0.5
+
+
+class HeuristicClassifier:
+    def __init__(self, risk_scorer: Optional[RiskScorer] = None):
+        """
+        Initialize classifier with optional risk scorer.
+        If no scorer provided, uses default heuristic scorer.
+        """
+        self.risk_scorer = risk_scorer or HeuristicRiskScorer()
+    
+    def set_risk_scorer(self, scorer: RiskScorer):
+        """Replace the current risk scorer with a new one."""
+        self.risk_scorer = scorer
     
     def classify_transaction(self, transaction: Dict[str, Any]) -> Dict[str, Any]:
         """
