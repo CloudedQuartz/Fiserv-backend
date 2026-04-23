@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Dict, Any
 from classifier import HeuristicClassifier
 
@@ -9,26 +9,64 @@ classifier = HeuristicClassifier()
 
 
 class Transaction(BaseModel):
-    payer_id: str
-    payee_id: str
-    amount: float
-    timestamp: str
-    location: str
-    device_id: str
-    transaction_id: str = ""
+    """Single UPI transaction from a payer.
+    
+    Input Constraints:
+    - payer_id: string, UPI ID or phone number of the payer
+    - payee_id: string, Merchant ID or UPI handle of the recipient
+    - amount: float, transaction amount in INR (must be >= 0)
+    - timestamp: ISO 8601 string, format 'YYYY-MM-DDTHH:MM:SS' (assumed IST)
+    - location: string, city or region name (e.g., 'Delhi', 'Mumbai')
+    - device_id: string, unique identifier of the device used
+    - transaction_id: optional string, unique identifier for this transaction
+    
+    Important:
+    - The POST body is a JSON ARRAY of transactions
+    - All transactions in a single request should share the same payer_id
+      (they represent a transaction chain from one user)
+    - Transactions are evaluated sequentially in timestamp order
+    - "First-time" / "new" merchant or device means "not seen in any earlier
+      transaction within the same chain"
+    """
+    payer_id: str = Field(..., description="UPI ID or phone number of the payer")
+    payee_id: str = Field(..., description="Merchant ID or UPI handle of the recipient")
+    amount: float = Field(..., ge=0, description="Transaction amount in INR")
+    timestamp: str = Field(..., description="ISO 8601 timestamp, e.g. '2026-02-10T12:30:45'")
+    location: str = Field(..., description="City or region name")
+    device_id: str = Field(..., description="Unique device identifier")
+    transaction_id: str = Field("", description="Optional unique transaction identifier")
 
 
 class ClassificationResponse(BaseModel):
-    fraud_flag: bool
-    risk_score: float
-    transaction_id: str
+    """Classification result for a single transaction.
+
+    - fraud_flag: True if risk_score > 0.6 (fraud threshold)
+    - risk_score: float between 0.0 and 1.0, additive combination of triggered rules
+    - reason_codes: list of human-readable strings explaining which rules fired
+    - transaction_id: echoes the input transaction_id (or 'unknown' if not provided)
+
+    Possible reason codes:
+    - "High Amount + Short Interval (< 1 min)"
+    - "First-Time Merchant + High Amount (>= 10K)"
+    - "High Velocity (10+ transactions in 5 min)"
+    - "Midnight / Unusual Hour Transaction (00:00-05:00)"
+    - "New Device + New Beneficiary"
+    """
+    fraud_flag: bool = Field(..., description="True if transaction is flagged as fraudulent")
+    risk_score: float = Field(..., ge=0.0, le=1.0, description="Risk score between 0.0 and 1.0")
+    reason_codes: List[str] = Field(..., description="List of triggered heuristic rule explanations")
+    transaction_id: str = Field(..., description="Transaction identifier")
 
 
 @app.post("/classify", response_model=List[ClassificationResponse])
 async def classify_transactions(transactions: List[Transaction]):
-    """
-    Classifies a batch of transactions for UPI taxation fraud.
+    """Classifies a batch of transactions for UPI taxation fraud.
+    
+    Expects a JSON array of Transaction objects.
+    All transactions should be from the same payer (transaction chain).
+    
     Returns both fraud flag and risk score for each transaction.
+    Transactions are evaluated sequentially in timestamp order.
     """
     try:
         # Convert Pydantic models to dictionaries
