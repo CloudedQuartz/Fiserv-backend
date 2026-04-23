@@ -4,6 +4,9 @@ import json
 import abc
 
 
+
+
+
 class RiskScorer(abc.ABC):
     """Abstract base class for risk scoring strategies."""
     
@@ -19,23 +22,7 @@ class HeuristicRiskScorer(RiskScorer):
     def __init__(self):
         self.rules = []
     
-    def score_transaction(self, transaction: Dict[str, Any]) -> float:
-        """
-        Placeholder heuristic scoring logic.
-        Returns a risk score between 0.0 and 1.0.
-        """
-        # Placeholder implementation - will be replaced with actual rules
-        score = 0.0
-        
-        # TODO: Implement actual heuristic rules
-        # Example rules to consider:
-        # - Unusual transaction amounts
-        # - Suspicious location patterns
-        # - Device ID mismatches
-        # - Time-based anomalies
-        # - Frequency patterns
-        
-        return score
+
 
 
 class ExternalMLRiskScorer(RiskScorer):
@@ -70,7 +57,7 @@ class HeuristicClassifier:
         """
         Classifies a single transaction and returns both fraud flag and risk score.
         """
-        risk_score = self.score_transaction(transaction)
+        risk_score = self.risk_scorer.score_transaction(transaction)
         is_fraud = risk_score > 0.7  # Threshold can be adjusted
         
         return {
