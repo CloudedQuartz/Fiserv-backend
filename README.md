@@ -39,8 +39,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 Classify transactions for fraud risk.
 
 **Request Body:**
-JSON array of Transaction objects. All transactions should be from the same payer (a transaction chain).
+Accepts either a **JSON array** or **JSONL** (one JSON object per line). All transactions should be from the same payer (a transaction chain).
 
+**Format 1: JSON Array**
 ```json
 [
   {
@@ -55,6 +56,14 @@ JSON array of Transaction objects. All transactions should be from the same paye
 ]
 ```
 
+**Format 2: JSONL (one object per line)**
+```jsonl
+{"payer_id": "9988776655", "payee_id": "MERCHANT121", "amount": 9500, "timestamp": "2026-02-10T12:30:45", "location": "Delhi", "device_id": "ABC123", "transaction_id": "tx001"}
+{"payer_id": "9988776655", "payee_id": "MERCHANT122", "amount": 15000, "timestamp": "2026-02-10T12:31:15", "location": "Delhi", "device_id": "ABC123", "transaction_id": "tx002"}
+```
+
+The API auto-detects the format based on whether the body starts with `[` (JSON array) or not (JSONL).
+
 **Input Constraints:**
 
 | Field | Type | Constraints |
@@ -68,7 +77,7 @@ JSON array of Transaction objects. All transactions should be from the same paye
 | `transaction_id` | string | Optional unique identifier per transaction |
 
 **Important:**
-- The POST body is a **JSON array** of transactions
+- The POST body accepts either a **JSON array** or **JSONL** (one object per line)
 - All transactions in a single request should share the same `payer_id`
   (they represent a transaction chain from one user)
 - Transactions are evaluated **sequentially in timestamp order**
