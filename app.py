@@ -1,6 +1,7 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any
+import json
 from classifier import HeuristicClassifier
 
 app = FastAPI(title="UPI Fraud Classifier", version="1.0.0")
@@ -21,7 +22,7 @@ class Transaction(BaseModel):
     - transaction_id: optional string, unique identifier for this transaction
     
     Important:
-    - The POST body is a JSON ARRAY of transactions
+    - The POST body accepts either a JSON ARRAY or JSONL (one object per line)
     - All transactions in a single request should share the same payer_id
       (they represent a transaction chain from one user)
     - Transactions are evaluated sequentially in timestamp order
@@ -59,24 +60,65 @@ class ClassificationResponse(BaseModel):
 
 
 @app.post("/classify", response_model=List[ClassificationResponse])
-async def classify_transactions(transactions: List[Transaction]):
+async def classify_transactions(request: Request):
     """Classifies a batch of transactions for UPI taxation fraud.
     
-    Expects a JSON array of Transaction objects.
+    Accepts either:
+    - JSON array: [{...}, {...}]
+    - JSONL: one JSON object per line (e.g., from datagen.py)
+    
     All transactions should be from the same payer (transaction chain).
     
     Returns both fraud flag and risk score for each transaction.
     Transactions are evaluated sequentially in timestamp order.
     """
     try:
-        # Convert Pydantic models to dictionaries
-        transaction_dicts = [tx.model_dump() for tx in transactions]
+        body = await request.body()
+        body_text = body.decode("utf-8").strip()
+        
+        if not body_text:
+            raise HTTPException(status_code=400, detail="Empty request body")
+        
+        # Detect format: JSON array starts with '[', JSONL does not
+        if body_text.lstrip().startswith("["):
+            # Parse as JSON array
+            transaction_dicts = json.loads(body_text)
+            if not isinstance(transaction_dicts, list):
+                raise HTTPException(status_code=400, detail="JSON array expected")
+        else:
+            # Parse as JSONL (one JSON object per line)
+            transaction_dicts = []
+            for line_num, line in enumerate(body_text.splitlines(), 1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    tx = json.loads(line)
+                    transaction_dicts.append(tx)
+                except json.JSONDecodeError as e:
+                    raise HTTPException(
+                        status_code=400, 
+                        detail=f"Invalid JSON at line {line_num}: {str(e)}"
+                    )
+        
+        # Validate each transaction has required fields using Pydantic
+        validated = []
+        for idx, tx in enumerate(transaction_dicts):
+            try:
+                validated.append(Transaction(**tx).model_dump())
+            except Exception as e:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Validation error at transaction {idx}: {str(e)}"
+                )
         
         # Classify transactions
-        results = classifier.classify_transactions(transaction_dicts)
+        results = classifier.classify_transactions(validated)
         
         return [ClassificationResponse(**result) for result in results]
     
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Classification failed: {str(e)}")
 
